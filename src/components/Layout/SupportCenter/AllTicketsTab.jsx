@@ -27,7 +27,7 @@ const AllTicketsTab = ({ tickets, onRowClick, getAllTickets, loginUserName }) =>
   const [rowsPerPage] = useState(5);
 
   const { user } = useSelector((state) => state.auth);
-  const orgId = user.orgId;
+  const orgId = localStorage.getItem('orgId');
 
   const handleOpenDialog = async (ticket) => {
     setSelectedTicket(ticket);
@@ -83,7 +83,7 @@ const AllTicketsTab = ({ tickets, onRowClick, getAllTickets, loginUserName }) =>
 
     try {
       setIsLoading(true);
-      const response = await apiClient.put('ticketcontroller/updateCreateComments', payload);
+      const response = await apiClient.put('/api/ticketcontroller/updateCreateComments', payload);
 
       if (response.status === true) {
         showNotification('success', editingId ? 'Comment updated' : 'Comment added');
@@ -102,7 +102,7 @@ const AllTicketsTab = ({ tickets, onRowClick, getAllTickets, loginUserName }) =>
   const handleStatusChange = async (newStatus, rowData) => {
     try {
       const response = await apiClient.put(
-        `ticketcontroller/updateTicketStatus?orgId=${parseInt(orgId)}&userName=${loginUserName}&status=${newStatus}&ticketId=${rowData.id}`
+        `/api/ticketcontroller/updateTicketStatus?orgId=${parseInt(orgId)}&userName=${loginUserName}&status=${newStatus}&ticketId=${rowData.id}`
       );
 
       if (response.status === true) {

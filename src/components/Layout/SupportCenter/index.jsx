@@ -72,7 +72,7 @@ const SupportTickets = () => {
   const [adminTickets, setAdminTickets] = useState([]);
 
   const { user } = useSelector((state) => state.auth);
-  const orgId = user.orgId;
+  const orgId = localStorage.getItem('orgId');
   const name = user.name;
   const organizationName = user.organizationName;
   const usersId = user.usersId;
@@ -119,7 +119,7 @@ const SupportTickets = () => {
 
   const getTicketsByUser = async () => {
     try {
-      const response = await apiClient.get(`/api/ticketcontroller/getTicketByUserName?userName=${name}&orgId=${orgId}`);
+      const response = await apiClient.get(`/api/ticketcontroller/getTicketByUserName?orgId=${orgId}&userName=${name}`);
 
       if (response.status === true) {
         setTickets(response.paramObjectsMap.ticketVO);
