@@ -3,6 +3,7 @@ import { BrowserRouter, useRoutes } from "react-router-dom";
 import PublicRoutes from "./PublicRoutes";
 import ProtectedRoutes from "./ProtectedRoutes";
 import NotFound from "./NotFound";
+import EnquiryRoute from "./EnquiryRoute"; // ✅ new
 
 import dashboardRoutes from "./DashboardRoutes";
 import masterRoutes from "./MasterRoutes";
@@ -11,27 +12,21 @@ import setupRoutes from "./setupRoutes";
 import settingsRoutes from "./SettingsRoutes";
 
 const routes = [
-  // Public routes
-  {
-    path: "/login",
-    element: <PublicRoutes />,
-  },
+  { path: "/login", element: <PublicRoutes /> },
 
-  // All protected routes share authentication and Layout
+  // ✅ Smart route — handles both public + authenticated states
+  { path: "/enquiry", element: <EnquiryRoute /> },
+
   {
     element: <ProtectedRoutes />,
     children: [
       ...dashboardRoutes,
       ...masterRoutes,
+      // ⚠️ REMOVE "/enquiry" from salesRoutes.js — see step 3
       ...salesRoutes,
       ...setupRoutes,
       ...settingsRoutes,
-
-      // Fallback for invalid URLs
-      {
-        path: "*",
-        element: <NotFound />,
-      },
+      { path: "*", element: <NotFound /> },
     ],
   },
 ];

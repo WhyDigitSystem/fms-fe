@@ -26,6 +26,7 @@ import Customer from "../components/masters/Customer/Customer";
 import ListMaster from "../components/masters/listofvalues/ListMaster";
 import PdfMaster from "../components/pdf/PdfMaster";
 import Incoterms from "../components/masters/Incoterms/Incoterms";
+import Milestone from "../components/masters/Milestone/Milestone";
 
 const masterRoutes = [
   {
@@ -123,6 +124,10 @@ const masterRoutes = [
   {
     path: "listofvalues",
     element: <ListMaster />,
+  },
+  {
+    path: "milestone",
+    element: <Milestone />,
   },
   {
     path: "pdf-master",

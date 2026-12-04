@@ -72,6 +72,11 @@ import PreJobAPI from "../../../api/sales/preJobAPI"; // ✅ Added PreJobAPI
 import currencyAPI from "../../../api/currencyAPI";
 import EnquiryAPI from "../../../api/sales/enquiryAPI";
 import IncotermsAPI from "../../../api/IncotermsAPI";
+import {
+  buildPsrPreview,
+  getFinancialYear,
+  getProductCode,
+} from "../../../utils/psrNumber";
 
 /* ------------------------------------------------------------------ */
 /* Styling tokens                                                      */
@@ -859,6 +864,11 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
 
   const [incotermList, setIncotermList] = useState([]);
 
+  /* PSR No */
+  const [psrNo, setPsrNo] = useState("");
+  const [psrLoading, setPsrLoading] = useState(false);
+  const [psrError, setPsrError] = useState("");
+
   const savedRef = useRef(initial);
   const baselineRef = useRef(snapshot(initial));
   const busyRef = useRef(false);
@@ -867,6 +877,7 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
   const fileInputRef = useRef(null);
 
   const orgId = parseInt(localStorage.getItem("orgId")) || 1000000001;
+  const finYear = parseInt(localStorage.getItem("finYear"));
   const branchId = parseInt(localStorage.getItem("branchId")) || orgId;
   const loginUserName = localStorage.getItem("userName") || "SYSTEM";
 
@@ -1051,6 +1062,94 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
     return () => io.disconnect();
   }, [sectionKey]);
 
+  /* ---------- PSR No ---------- */
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadPsr = async () => {
+      // Skip on edit
+      if (editData?.id) return;
+
+      // 🛑 If Direct mode and a Pre-Job is selected, use the Pre-Job's psrNumber
+      if (isDirect && form.prejobOpening) {
+        const selectedPj = preJobRecords.find(
+          (pj) => String(pj.id) === String(form.prejobOpening)
+        );
+        if (selectedPj && selectedPj.psrNumber) {
+          setPsrNo(selectedPj.psrNumber);
+          setPsrError("");
+          return; // Stop here, no need to call the API
+        }
+      }
+
+      // Need branch + mode + bookingType to be meaningful
+      if (!form.branch || !form.mode || !form.bookingType) {
+        setPsrNo("");
+        setPsrError("");
+        return;
+      }
+
+      setPsrLoading(true);
+      setPsrError("");
+
+      try {
+        const financialYear = getFinancialYear();
+        const productCode = getProductCode(form.mode, form.bookingType);
+
+        // ✅ Call the API (For Booking-based, or if Direct without a Pre-Job selected yet)
+        const response = await BookingAPI.getNextPsrSequenceNumber(
+          orgId,
+          Number(form.branch) || branchId,
+          financialYear,
+        );
+
+        if (cancelled) return;
+
+        const dto =
+          response?.paramObjectsMap?.psrSequenceResponseDTO ??
+          response?.psrSequenceResponseDTO ??
+          null;
+
+        if (!dto) {
+          setPsrNo("");
+          return;
+        }
+
+        const isComposed = dto.psrNumber && String(dto.psrNumber).length > 3;
+
+        let preview = "";
+
+        if (isComposed) {
+          preview = String(dto.psrNumber);
+        } else {
+          const nextSeq = Number(dto.lastSequenceNumber ?? 0) + 1;
+          preview = buildPsrPreview({
+            branchCode: dto?.branch?.branchCode || "BLR",
+            financialYear: dto?.financialYear || financialYear,
+            productCode,
+            sequenceNumber: nextSeq,
+          });
+        }
+
+        setPsrNo(preview);
+      } catch (err) {
+        if (cancelled) return;
+        console.error("Failed to fetch next PSR sequence:", err);
+        setPsrError("Unable to fetch PSR number.");
+        setPsrNo("");
+      } finally {
+        if (!cancelled) setPsrLoading(false);
+      }
+    };
+
+    loadPsr();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.branch, form.mode, form.bookingType, form.prejobOpening, isDirect, editData?.id, orgId, branchId, preJobRecords]);
+
   /* ---------- ✅ Fetch currencies & ports ---------- */
   useEffect(() => {
     const run = async () => {
@@ -1168,6 +1267,7 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
         setForm({
           id: record.id,
           bookingNo: record.docId || "",
+          psrNo: record.psrNumber || "",
           bookingDate: isoToDisplay(record.docDate || todayIso()),
           branch: record.branch?.branchCode || CURRENT_USER.branch,
           status: record.bookingStatus || "Draft",
@@ -1261,6 +1361,9 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
           carrierConfirmation: null,
           audit: [],
         });
+
+        setPsrNo(record.psrNumber || "");
+        setPsrError("");
 
         savedRef.current = record;
       } catch (error) {
@@ -1603,15 +1706,13 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
       return;
     }
 
-    const routing = pj.routingDetails?.[0] || {};
-    const party = pj.partyDetails?.[0] || {};
-    const commercial = pj.commercialDetails?.[0] || {};
     const cargo = pj.cargoDetails || [];
 
-    const rawMode = String(pj.transportMode || "").toUpperCase();
-    const matchedMode = ["SEA", "AIR", "ROAD"].includes(rawMode) ? rawMode : "AIR";
-    const resolvedMode = matchedMode === "SEA" ? "Sea" : matchedMode === "ROAD" ? "Road" : "Air";
+    // ✅ Map mode properly (SEA -> Sea, AIR -> Air, etc.)
+    const rawMode = String(pj.mode || pj.transportMode || "").toUpperCase();
+    const resolvedMode = rawMode === "SEA" ? "Sea" : rawMode === "AIR" ? "Air" : rawMode === "ROAD" ? "Road" : "Air";
 
+    // ✅ Map Cargo Lines
     const cargoLines = cargo.map((c, i) => ({
       id: `${Date.now()}-${i}`,
       commodity: c.commodity || "",
@@ -1629,36 +1730,51 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
     const totalWeight = cargo.reduce((sum, c) => sum + (Number(c.weight) || 0), 0);
     const totalVolume = cargo.reduce((sum, c) => sum + (Number(c.volume) || 0), 0);
 
+    // ✅ Apply all Pre-Job data to the form
     setForm((p) => ({
       ...p,
       prejobOpening: String(pj.id),
       preJobRef: pj.docId || `Pre-Job ${pj.id}`,
 
+      // Set the PSR No from the Pre-Job record
+      psrNo: pj.psrNumber || "",
+
+      // Trade Type and Mode
       shipmentType: String(pj.tradeType || "").toLowerCase() === "import" ? "Import" : "Export",
       mode: resolvedMode,
+      bookingType: String(pj.tradeType || "").toLowerCase() === "import" ? "Import" : "Export",
+
+      // Parties
       customer: pj.customer || p.customer,
       customerDisplayName: pj.customer || p.customerDisplayName,
-      salesPerson: pj.salesPerson || p.salesPerson,
+      salesperson: pj.salesPerson || p.salesperson,
       shipper: pj.shipper || p.shipper,
       consignee: pj.consignee || p.consignee,
 
-      bookingDate: isoToDisplay(pj.bookingDate || ""),
+      // Dates & References
+      bookingDate: pj.bookingDate
+        ? isoToDisplay(pj.bookingDate)
+        : p.bookingDate || isoToDisplay(todayIso()),
       quotationRef: pj.quotationNo || p.quotationRef,
-      expectedShipmentDate: isoToDisplay(pj.expectedShippment || ""),
+      expectedShipmentDate: pj.expectedShippment
+        ? isoToDisplay(pj.expectedShippment)
+        : p.expectedShipmentDate || "",
 
+      // Routing
       origin: portId(pj.origin) || p.origin,
       originLabel: portLabel(pj.origin) || p.originLabel,
       destination: portId(pj.destination) || p.destination,
       destinationLabel: portLabel(pj.destination) || p.destinationLabel,
-      pol: pj.origin?.portName || p.pol,
-      pod: pj.destination?.portName || p.pod,
 
+      // Cargo
       packages: totalPackages ? String(totalPackages) : p.packages,
       grossWeight: totalWeight ? String(totalWeight) : p.grossWeight,
       volume: totalVolume ? String(totalVolume) : p.volume,
-
       cargoLines: cargoLines.length ? cargoLines : [emptyLine()],
     }));
+
+    // ✅ Ensure React state is updated immediately
+    setPsrNo(pj.psrNumber || "");
 
     setErrorList([]);
     setNotice({
@@ -1800,6 +1916,8 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
       const apiPayload = {
         orgId,
         createdBy: loginUserName,
+        psrNumber: psrNo,
+        financialYear: String(finYear),
         branch: Number(form.branch) || orgId,
         bookingStatus: action === "submit" ? "Submitted" : form.status || "Draft",
         bookingType: form.bookingType || "Standard",
@@ -1814,7 +1932,6 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
         customer: form.customer || form.customerDisplayName || "",
         customerReference: form.customerRef || "",
         remarks: form.commercial?.remarks || "",
-        bookingNo: form.bookingNo || "",
 
         routingDetails: [
           {
@@ -2492,6 +2609,25 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
                 )}
 
                 <TextField
+                  label="PSR No"
+                  value={psrLoading ? "Generating…" : psrNo || ""}
+                  placeholder={psrError || "Auto-generated from config"}
+                  disabled // This makes it read-only
+                  error={psrError || undefined}
+                  className="lg:col-span-2"
+                  sx={{
+                    "& .MuiInputBase-input": {
+                      color: "#FFFFFF !important",
+                      WebkitTextFillColor: "#FFFFFF !important",
+                      opacity: 1,
+                    },
+                    "& .MuiInputLabel-root": {
+                      color: "#FFFFFF !important",
+                    },
+                  }}
+                />
+
+                <TextField
                   label="Customer"
                   required
                   className="lg:col-span-2"
@@ -2512,7 +2648,7 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
                     clearErr((k) => k === "customer");
                   }}
                   placeholder="Enter customer name"
-                  disabled={isDirect || isBookingBased}
+                  // disabled={isDirect || isBookingBased}
                   error={errors.customer}
                 />
 
@@ -2526,9 +2662,9 @@ const BookingForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
                 {isDirect && (
                   <TextField
                     label="Expected Shipment Date"
+                    type="date"
                     value={form.expectedShipmentDate || ""}
-                    placeholder="Auto-filled"
-                    disabled
+                    onChange={(v) => set("expectedShipmentDate", v)}
                   />
                 )}
               </div>

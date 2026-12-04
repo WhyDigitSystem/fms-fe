@@ -10,6 +10,7 @@ import {
   Package,
   MapPin,
   Route,
+  ClipboardList
 } from "lucide-react";
 import { useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
@@ -110,8 +111,9 @@ const AuthForm = () => {
 
       console.log("Company Mode Response:", response);
 
-      const companyModes = response?.paramObjectsMap?.companyMode;
-      const operationStartUp = response?.paramObjectsMap?.operationStartUp;
+      const map = response?.paramObjectsMap;
+      const companyModes = map?.companyMode;
+      const operationStartUp = map?.operationStartUp;
 
       if (response?.status && Array.isArray(companyModes)) {
         // Full list with IDs
@@ -142,6 +144,35 @@ const AuthForm = () => {
         console.log("Operation StartUp stored:", operationStartUp);
       } else {
         console.warn("operationStartUp not present in response");
+      }
+
+      // ✅ NEW: Persist PSR config (psrNumberFormat, separatorFormat, sequenceLength)
+      // Keys match what ConfigForm's persistPSRConfig/readPSRConfig expect.
+      if (map) {
+        if (map.psrNumberFormat !== undefined && map.psrNumberFormat !== null) {
+          localStorage.setItem(
+            "psrNumberFormat",
+            String(map.psrNumberFormat),
+          );
+        }
+        if (map.separatorFormat !== undefined && map.separatorFormat !== null) {
+          localStorage.setItem(
+            "psrSeparator",
+            String(map.separatorFormat),
+          );
+        }
+        if (map.sequenceLength !== undefined && map.sequenceLength !== null) {
+          localStorage.setItem(
+            "psrSequenceLength",
+            String(map.sequenceLength),
+          );
+        }
+
+        console.log("PSR config stored:", {
+          psrNumberFormat: localStorage.getItem("psrNumberFormat"),
+          psrSeparator: localStorage.getItem("psrSeparator"),
+          psrSequenceLength: localStorage.getItem("psrSequenceLength"),
+        });
       }
     } catch (error) {
       console.error("Error fetching company modes:", error);
@@ -393,6 +424,25 @@ const AuthForm = () => {
               ) : (
                 "Login"
               )}
+            </button>
+
+            {/* ✅ NEW: Public Enquiry Access (no login required) */}
+            <div className="relative my-2">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-gray-600/50"></div>
+              </div>
+              <div className="relative flex justify-center text-xs">
+                <span className="px-2 bg-transparent text-gray-400">or</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => navigate("/enquiry")}
+              className="w-full flex justify-center items-center gap-2 py-3.5 text-sm font-semibold text-white rounded-xl border border-gray-600 bg-gray-800/50 hover:bg-gray-700/50 backdrop-blur-sm transition-all duration-200"
+            >
+              <ClipboardList className="h-4 w-4" />
+              Continue to Enquiry
             </button>
           </form>
 

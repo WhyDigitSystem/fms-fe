@@ -40,6 +40,11 @@ import BookingAPI from "../../../api/sales/bookingAPI";
 import EnquiryAPI from "../../../api/sales/enquiryAPI";
 import PreJobAPI from "../../../api/sales/preJobAPI";
 import QuotationAPI from "../../../api/sales/quotationAPI";
+import {
+    buildPsrPreview,
+    getFinancialYear,
+    getProductCode,
+} from "../../../utils/psrNumber";
 
 /* ------------------------------------------------------------------ */
 /* Tokens                                                              */
@@ -760,6 +765,7 @@ const PreJobOpeningForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
     const isDirect = operationStartUp.toLowerCase() === "direct";
 
     const orgId = parseInt(localStorage.getItem("orgId")) || 1000000001;
+    const finYear = parseInt(localStorage.getItem("finYear"));
     const branchId = parseInt(localStorage.getItem("branchId")) || orgId;
 
     const modes = useMemo(() => buildModesFromStorage(), []);
@@ -792,6 +798,101 @@ const PreJobOpeningForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
     /* ✅ Quotations fetched from API when operationStartUp === "Direct" */
     const [quotationRecords, setQuotationRecords] = useState([]);
     const [quotationLoading, setQuotationLoading] = useState(false);
+
+    /* PSR No */
+    const [psrNo, setPsrNo] = useState("");
+    const [psrLoading, setPsrLoading] = useState(false);
+    const [psrError, setPsrError] = useState("");
+
+    /* ---------- PSR No ---------- */
+    useEffect(() => {
+        let cancelled = false;
+
+        const loadPsr = async () => {
+            // Skip on edit — keep the existing server-issued PSR
+            if (editData?.id) return;
+
+            // Need branch, mode, and shipmentType to be meaningful
+            if (!branchId || !form.mode || !form.shipmentType) {
+                setPsrNo("");
+                setPsrError("");
+                return;
+            }
+
+            try {
+                setPsrLoading(true);
+                setPsrError("");
+
+                const financialYear = getFinancialYear();
+                const productCode = getProductCode(form.mode, form.shipmentType);
+
+                const response = await BookingAPI.getNextPsrSequenceNumber(
+                    orgId,
+                    branchId,
+                    financialYear
+                );
+
+                if (cancelled) return;
+
+                const dto =
+                    response?.paramObjectsMap?.psrSequenceResponseDTO ??
+                    response?.psrSequenceResponseDTO ??
+                    null;
+
+                if (!dto) {
+                    setPsrNo("");
+                    setPsrError("PSR sequence not found.");
+                    return;
+                }
+
+                // ✅ Check if psrNumber is already a fully composed string (length > 3)
+                const isComposed =
+                    dto.psrNumber &&
+                    String(dto.psrNumber).length > 3;
+
+                let preview = "";
+
+                if (isComposed) {
+                    preview = String(dto.psrNumber);
+                } else {
+                    // ✅ Build the preview using the API's branchCode & financialYear, 
+                    // the computed product code, and the new sequence number.
+                    const nextSeq = Number(dto.lastSequenceNumber ?? 0) + 1;
+
+                    preview = buildPsrPreview({
+                        branchCode: dto?.branch?.branchCode || "BLR",
+                        financialYear: dto?.financialYear || financialYear,
+                        productCode,
+                        sequenceNumber: nextSeq,
+                    });
+                }
+
+                setPsrNo(preview);
+            } catch (error) {
+                console.error("Failed to fetch PSR number:", error);
+                if (!cancelled) {
+                    setPsrNo("");
+                    setPsrError("Unable to fetch PSR number.");
+                }
+            } finally {
+                if (!cancelled) {
+                    setPsrLoading(false);
+                }
+            }
+        };
+
+        loadPsr();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [
+        branchId,
+        orgId,
+        form.mode,
+        form.shipmentType,
+        editData?.id,
+    ]);
 
     /* ✅ Fetch Pre-Job By ID on Edit */
     useEffect(() => {
@@ -853,6 +954,8 @@ const PreJobOpeningForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
                     cargoLines: cargoLines.length ? cargoLines : [emptyCargoLine()],
                     attachments,
                 });
+
+                setPsrNo(record.psrNumber || "");
             } catch (err) {
                 console.error("Failed to fetch Pre-Job details", err);
                 setNotice({ type: "error", text: "Failed to load Pre-Job data." });
@@ -1081,8 +1184,7 @@ const PreJobOpeningForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
             id: `${Date.now()}-${i}`,
             description: c.commodityDescription || "",
             hsCode: "",
-            packages:
-                c.packageCount != null ? String(c.packageCount) : "",
+            packages: c.packageCount != null ? String(c.packageCount) : "",
             weight: c.grossWeight != null ? String(c.grossWeight) : "",
             volume: c.volume != null ? String(c.volume) : "",
             remarks: c.remarks || "",
@@ -1121,6 +1223,12 @@ const PreJobOpeningForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
         );
 
         const primaryCommodity = b.cargoDetails?.[0]?.commodityDescription || "";
+
+        /* --------------------------------------------------------------
+           ✅ Sync PSR Number from Booking
+        -------------------------------------------------------------- */
+        const inheritedPsr = b.psrNumber || "";
+        setPsrNo(inheritedPsr);
 
         /* --------------------------------------------------------------
            Apply to form
@@ -1402,9 +1510,10 @@ const PreJobOpeningForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
 
         const payload = {
             ...(editData?.id ? { id: editData.id } : {}),
-
+            psrNumber: psrNo,
+            financialYear: String(finYear),
             bookingDate: displayToIso(form.bookingDate) || null,
-            bookingNo: form.bookingRef || form.preJobNo || null,
+            bookingNo: form.bookingRef || null,
             branch: branchId,
             cancelRemarks: "",
 
@@ -1646,17 +1755,27 @@ const PreJobOpeningForm = ({ editData, onBack, onSaveSuccess, onNotify }) => {
                                 }
                             >
                                 <div className="space-y-2">
-                                    <Field label="Shipment Type" required>
-                                        <SegmentedControl
-                                            value={form.shipmentType}
-                                            onChange={(v) => set("shipmentType", v)}
-                                            options={[
-                                                { value: "Export", label: "Export" },
-                                                { value: "Import", label: "Import" },
-                                            ]}
-                                            disabled={isLocked}
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <Field label="Shipment Type" required>
+                                            <SegmentedControl
+                                                value={form.shipmentType}
+                                                onChange={(v) => set("shipmentType", v)}
+                                                options={[
+                                                    { value: "Export", label: "Export" },
+                                                    { value: "Import", label: "Import" },
+                                                ]}
+                                                disabled={isLocked}
+                                            />
+                                        </Field>
+
+                                        <TextField
+                                            label="PSR No"
+                                            value={psrLoading ? "Generating…" : psrNo || ""}
+                                            placeholder={psrError || "Auto-generated from config"}
+                                            disabled
+                                            error={psrError || undefined}
                                         />
-                                    </Field>
+                                    </div>
 
                                     <div className="grid grid-cols-2 gap-2">
                                         <Field label="Mode" required>

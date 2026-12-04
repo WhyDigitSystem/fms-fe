@@ -1,7 +1,39 @@
+// src/api/sales/bookingAPI.js
+
 import apiClient from "../apiClient";
 
-export const BookingAPI = {
-    // ✅ Get All Bookings
+/* ------------------------------------------------------------------ */
+/*  Helpers                                                            */
+/* ------------------------------------------------------------------ */
+
+const unwrap = (response) => response?.data ?? response;
+
+const getBody = (response) => {
+    const body = unwrap(response);
+    return body?.paramObjectsMap ?? body;
+};
+
+/* ------------------------------------------------------------------ */
+/*  Booking API                                                        */
+/* ------------------------------------------------------------------ */
+
+const BookingAPI = {
+    getBookingDocId: async (orgId) => {
+        try {
+            const response = await apiClient.get(
+                `/api/sales/getBookingDocId?orgId=${orgId}`,
+            );
+            const body = getBody(response);
+            return (
+                body?.bookingDocId ??
+                ""
+            );
+        } catch (err) {
+            console.error("BookingAPI.getBookingDocId failed:", err);
+            throw err;
+        }
+    },
+
     getBookingByOrgId: async (branchId, orgId) => {
         try {
             const res = await apiClient.get("/api/sales/getBookingByOrgId", {
@@ -16,35 +48,18 @@ export const BookingAPI = {
         }
     },
 
-    // ✅ Get Booking By ID
     getBookingById: async (id) => {
         try {
-            const res = await apiClient.get("/api/sales/getBookingById", {
-                params: { id },
-            });
-            const body = res?.data ?? res;
-            return body?.paramObjectsMap?.bookingVO || null;
-        } catch (error) {
-            console.error("❌ Error fetching booking by id:", error);
-            throw error;
+            const response = await apiClient.get(
+                `/api/sales/getBookingById?id=${id}`,
+            );
+            return unwrap(response);
+        } catch (err) {
+            console.error("BookingAPI.getBookingById failed:", err);
+            throw err;
         }
     },
 
-    // ✅ Fetch auto-generated Booking DocId
-    getBookingDocId: async (orgId) => {
-        try {
-            const res = await apiClient.get("/api/sales/getBookingDocId", {
-                params: { orgId },
-            });
-            const body = res?.data ?? res;
-            return body?.paramObjectsMap?.bookingDocId ?? "";
-        } catch (error) {
-            console.error("❌ Error fetching booking DocId:", error);
-            throw error;
-        }
-    },
-
-    // ✅ Create / Update Booking
     createUpdateBooking: async (payload, files = []) => {
         try {
             const formData = new FormData();
@@ -73,6 +88,18 @@ export const BookingAPI = {
         } catch (error) {
             console.error("❌ Error saving booking:", error);
             throw error;
+        }
+    },
+
+    getNextPsrSequenceNumber: async (orgId, branch, financialYear) => {
+        try {
+            const response = await apiClient.get(
+                `/api/sales/getNextPsrSequenceNumber?branch=${branch}&financialYear=${financialYear}&orgId=${orgId}`,
+            );
+            return unwrap(response);
+        } catch (err) {
+            console.error("BookingAPI.getNextPsrSequenceNumber failed:", err);
+            throw err;
         }
     },
 };

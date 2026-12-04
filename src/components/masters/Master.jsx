@@ -190,6 +190,13 @@ const MASTERS = [
     color: "teal",
     screenCode: "LOV",
   },
+  {
+    name: "milestone",
+    icon: CalendarCheck,
+    path: "/milestone",
+    color: "blue",
+    screenCode: "MILESTONE",
+  },
 
   {
     name: "Incoterms",
